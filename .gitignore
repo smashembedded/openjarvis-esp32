@@ -1,6 +1,9 @@
 # PlatformIO build output
 .pio/
 
+# Local ESP32 WiFi credentials
+firmware/esp32/include/wifi_secrets.h
+
 # Python environments and generated files
 .venv/
 venv/

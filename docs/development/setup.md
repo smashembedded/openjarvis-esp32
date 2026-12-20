@@ -1,6 +1,6 @@
 # Development Setup
 
-This repository keeps the ESP32 firmware and Python Host in separate projects. Hardware and Zenoh behavior are not implemented yet.
+This repository keeps the ESP32 firmware and Python Host in separate projects. RGB LED and sensor behavior, Zenoh communication, and OpenJarvis integration are not implemented yet.
 
 ## Repository Layout
 
@@ -45,9 +45,21 @@ pipx install "platformio==6.2.0"
 
 On macOS, install `pipx` with `brew install pipx`; on Windows, install it with `py -m pip install --user pipx`. Then run `pipx ensurepath` and `pipx install "platformio==6.2.0"`. Open a new shell if needed so `pipx` and `pio` are on `PATH`. PlatformIO downloads the pinned Espressif 32 platform and compiler packages on the first build.
 
-The project targets `esp32dev`, the [PlatformIO board definition](https://docs.platformio.org/en/latest/boards/espressif32/esp32dev.html) for ESP32 DevKit-compatible boards with an ESP32-WROOM-32D module, using the Arduino framework. The Espressif 32 platform is pinned to 9.0.0 in `platformio.ini`; it supplies the framework and toolchain packages. The minimal `setup()` and `loop()` entry point confirms only that the toolchain builds; it contains no WiFi, Zenoh, LED, sensor, or application behavior.
+The project targets `esp32dev`, the [PlatformIO board definition](https://docs.platformio.org/en/latest/boards/espressif32/esp32dev.html) for ESP32 DevKit-compatible boards with an ESP32-WROOM-32D module, using the Arduino framework. The Espressif 32 platform is pinned to 9.0.0 in `platformio.ini`; it supplies the framework and toolchain packages.
 
-From the repository root:
+### Local WiFi Credentials
+
+Copy the safe example header and edit the copy with the access point credentials:
+
+```bash
+cp firmware/esp32/include/wifi_secrets.example.h firmware/esp32/include/wifi_secrets.h
+```
+
+On Windows PowerShell, use `Copy-Item firmware/esp32/include/wifi_secrets.example.h firmware/esp32/include/wifi_secrets.h`. Set `wifi_secrets::ssid` and `wifi_secrets::password` in `wifi_secrets.h`; leave the password empty only for an open network. The example contains empty values and is safe to commit. The real local header is excluded by `.gitignore`. If it is absent or SSID is empty, the firmware logs that credentials are missing and continues without WiFi. Configuration accepts SSIDs up to 32 bytes and either an empty password, an 8–63 character passphrase, or a 64-character hexadecimal key. This simple configuration supports open and PSK access points, not enterprise/802.1X or WEP. Credentials and SSIDs are never printed.
+
+The WiFi manager starts one non-blocking connection attempt during setup. Each attempt is bounded to 15 seconds; after a timeout or disconnection it waits 5 seconds before trying again. Repeated failures do not restart the device or block `loop()`. These are initial design parameters and can be adjusted after hardware validation.
+
+From the repository root, copy/configure credentials as above, then build, upload, and open the monitor:
 
 ```bash
 cd firmware/esp32
@@ -57,6 +69,18 @@ pio device monitor -b 115200
 ```
 
 To select a serial port explicitly, add `--upload-port <port>` to the upload command and `--port <port>` to the monitor command, for example `/dev/ttyUSB0` on Linux or `COM3` on Windows. The `.pio/` directory contains generated build files and is ignored by Git.
+
+Serial output uses `[LEVEL] component: message` format at 115200 baud. A successful connection looks like:
+
+```text
+[INFO] device: startup
+[INFO] config: configuration initialized
+[INFO] wifi: station mode initialized
+[INFO] wifi: connecting to configured access point
+[INFO] wifi: connected; ip=192.168.1.20
+```
+
+With no local credentials, expect `[WARN] wifi: credentials missing; WiFi disabled`. Failed connections log a timeout and scheduled retry; no credential values are logged.
 
 ## Python Host Environment
 
@@ -103,5 +127,7 @@ Deactivate the virtual environment with `deactivate` when finished.
 - **`pio` not found:** open a new shell after `pipx ensurepath`, or add the reported pipx binary directory to `PATH`.
 - **Upload cannot open the serial port:** check the USB cable and selected port. On Linux, grant the user serial-device access (commonly by adding the user to the `dialout` group and signing in again); on Windows, install the board's USB-to-serial driver if needed.
 - **PlatformIO build cannot download packages:** confirm network access, then rerun `pio run`; the first build needs to download the platform and toolchain.
+- **WiFi credentials missing:** copy `wifi_secrets.example.h` to `wifi_secrets.h`, set the SSID and password, and rebuild. The local header is ignored by Git.
+- **WiFi does not connect:** verify the SSID and password in the local header, confirm the access point is available, and inspect serial output for timeout/retry messages. The firmware remains running and retries every 5 seconds after each bounded connection attempt.
 - **Python version rejected:** create `.venv` with Python 3.10, 3.11, 3.12, or 3.13, then rerun the editable install.
 - **Python import fails:** activate the project virtual environment and run `python -m pip install -e ".[dev]"` from `host/python/`.
