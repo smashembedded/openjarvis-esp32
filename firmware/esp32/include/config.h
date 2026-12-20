@@ -27,6 +27,12 @@ static constexpr uint32_t connectionAttemptTimeoutMs = 15000;
 static constexpr uint32_t reconnectIntervalMs = 5000;
 static constexpr char deviceId[] = "esp32-01";
 static constexpr char firmwareVersion[] = "0.2.0";
+static constexpr uint8_t rgbLedRedPin = 25;
+static constexpr uint8_t rgbLedGreenPin = 26;
+static constexpr uint8_t rgbLedBluePin = 27;
+static constexpr uint32_t rgbLedPwmFrequencyHz = 5000;
+static constexpr uint8_t rgbLedPwmResolutionBits = 8;
+static constexpr bool rgbLedCommonAnode = false;
 
 inline bool hasConfiguredSsid(const WifiCredentials& credentials) {
     return credentials.ssid != nullptr && credentials.ssid[0] != '\0';

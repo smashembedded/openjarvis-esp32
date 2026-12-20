@@ -328,6 +328,5 @@ bool ZenohManager::validateRequest(const char* data, size_t length) const {
            validUuidV4(document["session_id"].as<const char*>()) &&
            document["sequence"].is<uint32_t>() && document["sequence"].as<uint32_t>() > 0 &&
            document["device_id"].is<const char*>() &&
-           std::strcmp(document["device_id"].as<const char*>(), app_config::deviceId) == 0 &&
-           document["payload"].is<JsonObject>();
+           std::strcmp(document["device_id"].as<const char*>(), app_config::deviceId) == 0;
 }

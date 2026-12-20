@@ -11,6 +11,7 @@ This repository keeps the ESP32 firmware and Python Host in separate projects. T
 | `docs/architecture/` | System architecture, design decisions, and architecture diagrams. |
 | `docs/communication/` | Host-to-device Zenoh interface contract. |
 | `docs/development/zenoh-setup.md` | ESP32 Zenoh dependency, lifecycle, build, and troubleshooting. |
+| `docs/development/rgb-led.md` | RGB LED wiring, configuration, commands, and software checks. |
 | `.gitignore` | Excludes firmware builds, Python environments, caches, and local files. |
 
 There are no root `tests/` or `scripts/` directories yet because this setup has no shared tests or helper scripts to place there.
