@@ -25,6 +25,8 @@ static const WifiCredentials wifiCredentials = {
 static constexpr uint32_t serialBaud = 115200;
 static constexpr uint32_t connectionAttemptTimeoutMs = 15000;
 static constexpr uint32_t reconnectIntervalMs = 5000;
+static constexpr char deviceId[] = "esp32-01";
+static constexpr char firmwareVersion[] = "0.2.0";
 
 inline bool hasConfiguredSsid(const WifiCredentials& credentials) {
     return credentials.ssid != nullptr && credentials.ssid[0] != '\0';

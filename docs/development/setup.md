@@ -1,6 +1,6 @@
 # Development Setup
 
-This repository keeps the ESP32 firmware and Python Host in separate projects. RGB LED and sensor behavior, Zenoh communication, and OpenJarvis integration are not implemented yet.
+This repository keeps the ESP32 firmware and Python Host in separate projects. The ESP32 Zenoh transport is implemented; RGB LED and sensor behavior and OpenJarvis integration are not implemented yet.
 
 ## Repository Layout
 
@@ -10,6 +10,7 @@ This repository keeps the ESP32 firmware and Python Host in separate projects. R
 | `host/python/` | Python Host package, dependency/tool configuration, and Python tests. |
 | `docs/architecture/` | System architecture, design decisions, and architecture diagrams. |
 | `docs/communication/` | Host-to-device Zenoh interface contract. |
+| `docs/development/zenoh-setup.md` | ESP32 Zenoh dependency, lifecycle, build, and troubleshooting. |
 | `.gitignore` | Excludes firmware builds, Python environments, caches, and local files. |
 
 There are no root `tests/` or `scripts/` directories yet because this setup has no shared tests or helper scripts to place there.
@@ -28,7 +29,8 @@ There are no root `tests/` or `scripts/` directories yet because this setup has 
 | Python Host runtime | Python 3.10–3.13; no runtime third-party dependencies yet. |
 | Python development | `setuptools` as the PEP 517 build backend; `pytest` and Ruff (`ruff`) for tests, linting, and formatting. These are development/build tools, not runtime dependencies. |
 | Diagram editing | Graphviz, only when regenerating architecture SVGs (installation is documented in the root README). |
-| Future integration | Zenoh and OpenJarvis are intentionally not installed or integrated in this issue. Their versions and APIs will be selected in later implementation issues. |
+| Zenoh firmware | Eclipse Zenoh-Pico 1.10.2 and ArduinoJson 7.4.2, pinned in PlatformIO. See [ESP32 Zenoh Setup](zenoh-setup.md). |
+| Future integration | OpenJarvis is intentionally not installed or integrated in this issue. |
 
 `host/python/pyproject.toml` is sufficient for package metadata, Python constraints, build backend, optional development dependencies, pytest settings, and Ruff settings. No separate requirements file is needed.
 

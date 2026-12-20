@@ -2,9 +2,11 @@
 
 #include "config.h"
 #include "wifi_manager.h"
+#include "zenoh_manager.h"
 
 namespace {
 WifiManager wifiManager(app_config::wifiCredentials);
+ZenohManager zenohManager;
 }
 
 void setup() {
@@ -13,8 +15,10 @@ void setup() {
     Serial.println("[INFO] config: configuration initialized");
 
     wifiManager.begin();
+    zenohManager.begin();
 }
 
 void loop() {
     wifiManager.update();
+    zenohManager.update(wifiManager.isConnected());
 }
