@@ -25,3 +25,5 @@ dot -Tsvg \
 ```
 
 DOT files are the editable source of truth; SVG files are generated artifacts and must not be edited manually. Graphviz is a development tool, not a runtime dependency.
+
+See [Development Setup](docs/development/setup.md) for firmware and Python host environment instructions.
