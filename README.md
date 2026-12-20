@@ -6,6 +6,7 @@ Connecting local AI agents powered by OpenJarvis with ESP32 devices using Eclips
 ![System architecture](docs/architecture/diagrams/system-architecture.svg)
 
 See [System Architecture](docs/architecture/system-architecture.md) for component responsibilities, communication flows, security principles, and MVP scope.
+See [OpenJarvis integration research](docs/integration/openjarvis-integration-research.md) for the investigated tool interfaces and proposed hardware-tool boundary.
 
 ## Development Requirements
 
