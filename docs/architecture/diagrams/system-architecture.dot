@@ -1,0 +1,71 @@
+digraph SystemArchitecture {
+    graph [
+        bgcolor="#071426",
+        rankdir=LR,
+        pad="0.35",
+        nodesep="0.55",
+        ranksep="0.8",
+        fontname="Arial, Helvetica, sans-serif",
+        fontsize=18,
+        fontcolor="#e6f7ff",
+        label="System architecture",
+        labelloc=t
+    ];
+
+    node [
+        shape=box,
+        style="filled,rounded",
+        fontname="Arial, Helvetica, sans-serif",
+        fontsize=12,
+        fontcolor="#e6f7ff",
+        margin="0.18,0.12"
+    ];
+
+    edge [
+        color="#36d9ff",
+        fontcolor="#b9efff",
+        fontname="Arial, Helvetica, sans-serif",
+        fontsize=10,
+        penwidth=1.2,
+        arrowsize=0.75
+    ];
+
+    subgraph cluster_external {
+        label="External dependencies";
+        color="#8b78bd";
+        fontcolor="#c9bee6";
+        fontname="Arial, Helvetica, sans-serif";
+        style="rounded,dashed";
+
+        openjarvis [label="OpenJarvis agent", fillcolor="#17172b", color="#8b78bd", penwidth=1.5];
+        zenoh [label="Eclipse Zenoh", fillcolor="#17172b", color="#8b78bd", penwidth=1.5];
+    }
+
+    subgraph cluster_project {
+        label="Project components";
+        color="#36d9ff";
+        fontcolor="#36d9ff";
+        fontname="Arial, Helvetica, sans-serif";
+        style="rounded";
+
+        host [label="Python host application", fillcolor="#10243b", color="#36d9ff", penwidth=2];
+        firmware [label="ESP32 firmware", fillcolor="#10243b", color="#36d9ff", penwidth=2];
+    }
+
+    subgraph cluster_hardware {
+        label="Hardware";
+        color="#1a4960";
+        fontcolor="#36d9ff";
+        fontname="Arial, Helvetica, sans-serif";
+        style="rounded";
+
+        esp32 [label="ESP32", fillcolor="#0b1524", color="#36d9ff", penwidth=2];
+        peripherals [label="Peripherals and sensors", fillcolor="#0b1524", color="#36d9ff", penwidth=2];
+    }
+
+    openjarvis -> host [label="tool requests"];
+    host -> zenoh [label="commands and telemetry"];
+    zenoh -> firmware [label="Zenoh messages"];
+    firmware -> esp32;
+    esp32 -> peripherals;
+}
