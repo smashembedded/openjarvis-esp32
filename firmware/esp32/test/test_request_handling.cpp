@@ -1,7 +1,9 @@
-// Host test of the request path: Zenoh callback, queue, main loop, command handler and responses.
+// Host test of the request path: Zenoh callback, queue, main loop, session protection, command
+// handler and responses.
 // It compiles the real firmware sources against the fakes in host_stubs/. See
 // docs/development/zenoh-setup.md for the command.
 #include <cassert>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -17,28 +19,42 @@ unsigned ledWrites = 0;
 std::vector<Publication> publications;
 std::string subscribedKey;
 z_owned_closure_sample_t subscriber{};
+bool publishFails = false;
+bool sessionClosed = false;
+unsigned sessionsOpened = 0;
 }  // namespace host
 
-// WiFi is always connected in this test.
 WifiManager::WifiManager(const app_config::WifiCredentials& credentials)
     : credentials_(credentials) {}
 void WifiManager::begin() {}
 void WifiManager::update() {}
-bool WifiManager::isConnected() const { return true; }
+static bool wifiConnected = true;
+bool WifiManager::isConnected() const { return wifiConnected; }
 
 namespace {
-const std::string requestId = "0bb19e8e-28d9-4c4a-9b01-f05d156cd456";
-const std::string sessionId = "e55e5131-9696-4057-a45d-eefc2baf02ad";
+// Fields of the most recently built request. Each request gets a new ID and sequence.
+std::string requestId;
+uint32_t sequence = 41;
+std::string sessionId = "e55e5131-9696-4057-a45d-eefc2baf02ad";
 const std::string validPayload = R"({"operation":"led.set","on":false})";
 
 // Builds a request from raw JSON values. An empty value omits the field.
 struct Request {
+    Request() {
+        char id[37];
+        std::snprintf(id, sizeof(id), "0bb19e8e-28d9-4c4a-9b01-%012lx",
+                      static_cast<unsigned long>(++sequence));
+        requestId = id;
+        this->id = '"' + requestId + '"';
+        sequenceValue = std::to_string(sequence);
+    }
+
     std::string schemaVersion = "1";
-    std::string id = '"' + requestId + '"';
+    std::string id;
     std::string type = R"("command.request")";
     std::string deviceId = '"' + std::string(app_config::deviceId) + '"';
     std::string session = '"' + sessionId + '"';
-    std::string sequence = "42";
+    std::string sequenceValue;
     std::string payload = validPayload;
 
     std::string json() const {
@@ -52,7 +68,7 @@ struct Request {
         add("type", type);
         add("device_id", deviceId);
         add("session_id", session);
-        add("sequence", sequence);
+        add("sequence", sequenceValue);
         add("payload", payload);
         return out + "}";
     }
@@ -115,12 +131,14 @@ void checkResponse(const host::Publication& publication, const std::string& id, 
     assert(response["error"]["message"].as<std::string>().size() > 0);
 }
 
-void expectError(const std::string& json, const char* errorCode, uint32_t sequence = 42) {
+void expectError(const std::string& json, const char* errorCode) {
+    JsonDocument request;
+    assert(!deserializeJson(request, json));
     reset();
     deliver(json);
     loop();
     assert(host::publications.size() == 1);
-    checkResponse(host::publications[0], requestId, sequence, errorCode);
+    checkResponse(host::publications[0], request["id"], request["sequence"], errorCode);
     assert(host::ledWrites == 0);
     loop();
     assert(host::publications.size() == 1);
@@ -141,7 +159,7 @@ void testUncorrelatableRequestsAreDropped() {
         expectDropped(with([&](Request& r) { r.id = value; r.schemaVersion = "2"; }));
     }
     for (const char* value : {"", "null", "0", "-1", "1.5", "4294967296", R"("42")"}) {
-        expectDropped(with([&](Request& r) { r.sequence = value; }));
+        expectDropped(with([&](Request& r) { r.sequenceValue = value; }));
     }
 }
 
@@ -162,8 +180,8 @@ void testInvalidEnvelopes() {
     for (const char* value : {"", "null", "1", "[]", R"("led.set")"}) {
         expectError(with([&](Request& r) { r.payload = value; }), "INVALID_ARGUMENT");
     }
-    expectError(with([](Request& r) { r.type = ""; r.sequence = "4294967295"; }),
-                "INVALID_ARGUMENT", 4294967295U);
+    expectError(with([](Request& r) { r.type = ""; r.sequenceValue = "4294967295"; }),
+                "INVALID_ARGUMENT");
 }
 
 void testUnsupportedSchemas() {
@@ -196,7 +214,7 @@ void testValidRequestReachesHardware() {
     }));
     loop();
     assert(host::publications.size() == 1);
-    checkResponse(host::publications[0], requestId, 42, nullptr);
+    checkResponse(host::publications[0], requestId, sequence, nullptr);
     assert(host::ledWrites == 3);
 }
 
@@ -213,13 +231,13 @@ void testSizeAndReliabilityLimits() {
 }
 
 void testQueueOrderAndOverflow() {
-    const std::string idPrefix = "0bb19e8e-28d9-4c4a-9b01-f05d156cd45";
+    std::string ids[6];
+    uint32_t sequences[6];
     const auto numbered = [&](unsigned number, void (*change)(Request&)) {
-        Request request;
-        request.id = '"' + idPrefix + std::to_string(number) + '"';
-        request.sequence = std::to_string(number);
-        change(request);
-        return request.json();
+        const std::string json = with(change);
+        ids[number - 1] = requestId;
+        sequences[number - 1] = sequence;
+        return json;
     };
     const auto valid = [](Request&) {};
     const auto badType = [](Request& r) { r.type = ""; };
@@ -239,8 +257,7 @@ void testQueueOrderAndOverflow() {
     for (unsigned index = 0; index < 4; ++index) {
         loop();  // Each iteration handles one request.
         assert(host::publications.size() == index + 1);
-        checkResponse(host::publications[index], idPrefix + std::to_string(index + 1), index + 1,
-                      expected[index]);
+        checkResponse(host::publications[index], ids[index], sequences[index], expected[index]);
         assert(host::ledWrites == ledWrites[index]);
     }
     loop();
@@ -248,6 +265,168 @@ void testQueueOrderAndOverflow() {
 
     // The queue accepts requests again after it has been drained.
     expectError(with(badType), "INVALID_ARGUMENT");
+}
+
+const std::string ledOn = R"({"operation":"led.set","on":true,"rgb":{"r":1,"g":2,"b":3}})";
+
+std::string withSequence(uint32_t value, const std::string& payload = validPayload) {
+    return with([&](Request& r) { r.sequenceValue = std::to_string(value); r.payload = payload; });
+}
+
+// Delivers a request that must be executed and returns its published response.
+std::string execute(const std::string& json) {
+    reset();
+    deliver(json);
+    loop();
+    assert(host::ledWrites == 3);  // One write per channel: the handler ran once.
+    assert(host::publications.size() == 1);
+    return host::publications[0].payload;
+}
+
+void expectReplay(const std::string& json, const std::string& response) {
+    reset();
+    deliver(json);
+    loop();
+    assert(host::publications.size() == 1);
+    assert(host::publications[0].payload == response);
+    assert(host::ledWrites == 0);
+}
+
+void testDuplicatesNeverReexecute() {
+    const std::string request = with([](Request& r) { r.payload = ledOn; });
+    // Two copies are queued before the first one is handled.
+    reset();
+    deliver(request);
+    deliver(request);
+    loop();
+    loop();
+    assert(host::ledWrites == 3);
+    assert(host::publications.size() == 2);
+    const std::string response = host::publications[0].payload;
+    assert(host::publications[1].payload == response);
+    hostMillis() += 1000;
+    expectReplay(request, response);  // Includes the original timestamp.
+
+    std::string changed = request;
+    changed.replace(changed.find("\"r\":1"), 5, "\"r\":9");
+    expectError(changed, "ID_CONFLICT");
+    expectReplay(request, response);
+}
+
+void testStaleCommandsAndExpiration() {
+    const std::string old = with([](Request& r) { r.payload = ledOn; });
+    const uint32_t oldSequence = sequence;
+    const std::string response = execute(old);
+    expectError(withSequence(oldSequence), "STALE_COMMAND");
+    expectError(withSequence(oldSequence - 1), "STALE_COMMAND");
+
+    hostMillis() += 10 * 60 * 1000 - 1;
+    expectReplay(old, response);
+    hostMillis() += 1;
+    expectError(old, "STALE_COMMAND");
+}
+
+void testInvalidArgumentsConsumeTheSequence() {
+    const std::string invalid = with([](Request& r) { r.payload = R"({"operation":"led.set"})"; });
+    const uint32_t used = sequence;
+    expectError(invalid, "INVALID_ARGUMENT");
+    const std::string response = host::publications[0].payload;
+    hostMillis() += 1;
+    expectReplay(invalid, response);
+    expectError(withSequence(used, ledOn), "STALE_COMMAND");
+}
+
+void testRejectedEnvelopesDoNotConsumeTheSequence() {
+    for (const bool schema : {false, true}) {
+        const std::string rejected = with([&](Request& r) {
+            if (schema) {
+                r.schemaVersion = "2";
+            } else {
+                r.type = "";
+            }
+        });
+        const std::string id = requestId;
+        const uint32_t unused = sequence;
+        expectError(rejected, schema ? "UNSUPPORTED_SCHEMA" : "INVALID_ARGUMENT");
+        // Neither the sequence nor the ID was recorded.
+        execute(with([&](Request& r) {
+            r.id = '"' + id + '"';
+            r.sequenceValue = std::to_string(unused);
+        }));
+    }
+    // A rejected envelope does not start a session either.
+    const std::string active = sessionId;
+    sessionId = "aaaaaaaa-9696-4057-a45d-eefc2baf02ad";
+    expectError(with([](Request& r) { r.schemaVersion = "2"; }), "UNSUPPORTED_SCHEMA");
+    sessionId = active;
+    execute(Request().json());
+}
+
+void testFailedPublicationIsRecoverable() {
+    const std::string request = with([](Request& r) { r.payload = ledOn; });
+    reset();
+    host::publishFails = true;
+    deliver(request);
+    loop();
+    host::publishFails = false;
+    assert(host::ledWrites == 3);
+    assert(host::publications.empty());
+
+    reset();
+    deliver(request);
+    loop();
+    assert(host::publications.size() == 1);
+    JsonDocument sent;
+    assert(!deserializeJson(sent, request));
+    checkResponse(host::publications[0], sent["id"], sent["sequence"], nullptr);
+    assert(host::ledWrites == 0);
+}
+
+void testStateSurvivesReconnects() {
+    for (const bool wifiLoss : {false, true}) {
+        const std::string request = with([](Request& r) { r.payload = ledOn; });
+        const uint32_t used = sequence;
+        const std::string response = execute(request);
+
+        const unsigned opened = host::sessionsOpened;
+        host::subscriber = {};
+        if (wifiLoss) {
+            wifiConnected = false;
+            loop();
+            wifiConnected = true;
+        } else {
+            host::sessionClosed = true;
+            loop();
+        }
+        hostMillis() += 5000;
+        loop();
+        assert(host::sessionsOpened == opened + 1);
+        assert(host::subscriber.call != nullptr);
+
+        expectReplay(request, response);
+        expectError(withSequence(used), "STALE_COMMAND");
+        execute(Request().json());
+    }
+}
+
+// Uses up the session history, so it must run last.
+void testSessionRetirementAndLimit() {
+    const std::string first = sessionId;
+    const auto session = [](unsigned number) {
+        char id[37];
+        std::snprintf(id, sizeof(id), "bbbbbbbb-9696-4057-a45d-%012x", number);
+        return std::string(id);
+    };
+    for (unsigned number = 2; number <= 32; ++number) {
+        sessionId = session(number);
+        execute(withSequence(number == 2 ? 9 : 1));  // Independent of the previous session.
+    }
+    sessionId = first;
+    expectError(Request().json(), "STALE_SESSION");
+    sessionId = session(33);
+    expectError(Request().json(), "SESSION_LIMIT");
+    sessionId = session(32);
+    execute(withSequence(2));
 }
 }  // namespace
 
@@ -265,4 +444,11 @@ int main() {
     testValidRequestReachesHardware();
     testSizeAndReliabilityLimits();
     testQueueOrderAndOverflow();
+    testDuplicatesNeverReexecute();
+    testStaleCommandsAndExpiration();
+    testInvalidArgumentsConsumeTheSequence();
+    testRejectedEnvelopesDoNotConsumeTheSequence();
+    testFailedPublicationIsRecoverable();
+    testStateSurvivesReconnects();
+    testSessionRetirementAndLimit();
 }

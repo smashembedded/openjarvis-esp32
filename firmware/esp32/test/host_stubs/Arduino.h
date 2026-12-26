@@ -18,7 +18,12 @@ struct HostSerial {
 };
 static HostSerial Serial __attribute__((unused));
 
-inline uint32_t millis() { return 1000; }
+// Tests set the time explicitly.
+inline uint32_t& hostMillis() {
+    static uint32_t now = 1000;
+    return now;
+}
+inline uint32_t millis() { return hostMillis(); }
 inline void pinMode(uint8_t, uint8_t) {}
 inline void digitalWrite(uint8_t, uint8_t) {}
 

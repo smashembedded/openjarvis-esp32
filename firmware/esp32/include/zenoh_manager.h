@@ -57,6 +57,9 @@ class ZenohManager {
         char json[requestPayloadLimit + 1];
     };
     void publishRejection(const PendingRequest& request);
+    bool admitRequest(const PendingRequest& request);
+    bool publishResponseBytes(const char* data, size_t length);
+    const PendingRequest* executingRequest_ = nullptr;
     StaticQueue_t requestQueueControl_{};
     alignas(4) uint8_t requestQueueStorage_[requestQueueDepth * sizeof(PendingRequest)]{};
     QueueHandle_t requestQueue_ = nullptr;

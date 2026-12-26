@@ -51,6 +51,9 @@ struct Publication {
 extern std::vector<Publication> publications;
 extern std::string subscribedKey;
 extern z_owned_closure_sample_t subscriber;
+extern bool publishFails;
+extern bool sessionClosed;
+extern unsigned sessionsOpened;
 }  // namespace host
 
 template <typename T>
@@ -76,12 +79,16 @@ inline void z_config_default(z_owned_config_t*) {}
 inline void z_config_drop(z_owned_config_t*) {}
 inline int zp_config_insert(z_owned_config_t*, int, const char*) { return 0; }
 inline void z_open_options_default(z_open_options_t*) {}
-inline int z_open(z_owned_session_t*, z_owned_config_t*, z_open_options_t*) { return 0; }
+inline int z_open(z_owned_session_t*, z_owned_config_t*, z_open_options_t*) {
+    host::sessionClosed = false;
+    ++host::sessionsOpened;
+    return 0;
+}
 inline z_result_t zp_start_read_task(z_owned_session_t*, void*) { return 0; }
 inline z_result_t zp_start_lease_task(z_owned_session_t*, void*) { return 0; }
 inline void zp_stop_read_task(z_owned_session_t*) {}
 inline void zp_stop_lease_task(z_owned_session_t*) {}
-inline bool z_session_is_closed(z_owned_session_t*) { return false; }
+inline bool z_session_is_closed(z_owned_session_t*) { return host::sessionClosed; }
 inline void z_session_drop(z_owned_session_t*) {}
 
 inline int z_view_keyexpr_from_str(z_view_keyexpr_t* key, const char* value) {
@@ -107,6 +114,7 @@ inline int z_declare_publisher(z_owned_session_t*, z_owned_publisher_t* publishe
 }
 inline void z_undeclare_publisher(z_owned_publisher_t*) {}
 inline int z_publisher_put(z_owned_publisher_t* publisher, z_owned_bytes_t* bytes, void*) {
+    if (host::publishFails) return -1;
     host::publications.push_back({publisher->key, *bytes});
     return 0;
 }
