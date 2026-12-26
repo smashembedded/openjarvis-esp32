@@ -1,4 +1,5 @@
 #include "zenoh_manager.h"
+#include "command_session.h"
 
 #include <ArduinoJson.h>
 #include <esp_system.h>
@@ -15,6 +16,10 @@
 
 namespace {
 constexpr uint32_t zenohRetryIntervalMs = 5000;
+
+// Kept across Zenoh reconnects; only a reboot clears it. It is not a ZenohManager member because
+// that object has nonzero initial values, so about 17 KB of zeros would be stored in flash.
+CommandSession commandSession;
 
 bool validDeviceId(const char* id) {
     if (id == nullptr || id[0] == '\0') return false;
@@ -233,7 +238,7 @@ void ZenohManager::publishStatus() {
 bool ZenohManager::publishResponse(const char* requestId, const char* sessionId, uint32_t sequence,
                                    const char* payloadJson, const char* errorCode,
                                    const char* errorMessage) {
-    if (!isConnected() || requestId == nullptr || sessionId == nullptr ||
+    if (requestId == nullptr || sessionId == nullptr ||
         ((payloadJson == nullptr) == (errorCode == nullptr))) return false;
     JsonDocument document;
     document["schema_version"] = 1;
@@ -256,8 +261,18 @@ bool ZenohManager::publishResponse(const char* requestId, const char* sessionId,
     char buffer[512];
     const size_t size = serializeJson(document, buffer, sizeof(buffer));
     if (size == 0 || size >= sizeof(buffer)) return false;
+    // Cache before publishing so that an identical request can recover a lost response.
+    if (executingRequest_ != nullptr) {
+        commandSession.store(requestId, executingRequest_->json, executingRequest_->length,
+                              buffer, size, timestampMs());
+    }
+    return publishResponseBytes(buffer, size);
+}
+
+bool ZenohManager::publishResponseBytes(const char* data, size_t length) {
+    if (!isConnected()) return false;
     z_owned_bytes_t bytes;
-    z_bytes_copy_from_buf(&bytes, reinterpret_cast<const uint8_t*>(buffer), size);
+    z_bytes_copy_from_buf(&bytes, reinterpret_cast<const uint8_t*>(data), length);
     return z_publisher_put(z_publisher_loan(&responsePublisher_), z_bytes_move(&bytes), NULL) >= 0;
 }
 
@@ -306,8 +321,53 @@ void ZenohManager::processPendingRequest() {
             Serial.println("[WARN] zenoh: valid request dropped; no command handler");
             return;
         }
+        if (!admitRequest(request)) return;
+        executingRequest_ = &request;
         commandHandler_(request.json, request.length, commandHandlerContext_);
+        executingRequest_ = nullptr;
     }
+}
+
+// Returns true if the request must be executed. Otherwise it publishes the protocol response.
+bool ZenohManager::admitRequest(const PendingRequest& request) {
+    JsonDocument document;
+    if (deserializeJson(document, request.json, request.length)) return false;
+    const char* requestId = document["id"].as<const char*>();
+    const char* sessionId = document["session_id"].as<const char*>();
+    const uint32_t sequence = document["sequence"].as<uint32_t>();
+
+    CommandSession::CachedResponse cached;
+    const char* code = nullptr;
+    const char* message = nullptr;
+    switch (commandSession.admit(requestId, sessionId, sequence, request.json, request.length,
+                                  timestampMs(), cached)) {
+        case CommandSession::Decision::Execute:
+            return true;
+        case CommandSession::Decision::ReplayResponse:
+            break;
+        case CommandSession::Decision::IdConflict:
+            code = "ID_CONFLICT";
+            message = "Request ID reused with different fields";
+            break;
+        case CommandSession::Decision::StaleCommand:
+            code = "STALE_COMMAND";
+            message = "Sequence is not newer than the last accepted command";
+            break;
+        case CommandSession::Decision::StaleSession:
+            code = "STALE_SESSION";
+            message = "Host session has been retired";
+            break;
+        case CommandSession::Decision::SessionLimit:
+            code = "SESSION_LIMIT";
+            message = "Session limit reached; reboot required";
+            break;
+    }
+    const bool published = code == nullptr
+                               ? publishResponseBytes(cached.data, cached.length)
+                               : publishResponse(requestId, sessionId, sequence, nullptr, code,
+                                                 message);
+    if (!published) Serial.println("[WARN] zenoh: failed to publish session response");
+    return false;
 }
 
 void ZenohManager::publishRejection(const PendingRequest& request) {
