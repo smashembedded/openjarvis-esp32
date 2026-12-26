@@ -24,20 +24,6 @@ bool validDeviceId(const char* id) {
     }
     return true;
 }
-
-bool validUuidV4(const char* id) {
-    if (id == nullptr || std::strlen(id) != 36 || id[14] != '4' ||
-        !(id[19] == '8' || id[19] == '9' || id[19] == 'a' || id[19] == 'b' ||
-          id[19] == 'A' || id[19] == 'B')) return false;
-    for (size_t index = 0; index < 36; ++index) {
-        if (index == 8 || index == 13 || index == 18 || index == 23) {
-            if (id[index] != '-') return false;
-        } else if (!std::isxdigit(static_cast<unsigned char>(id[index]))) {
-            return false;
-        }
-    }
-    return true;
-}
 }
 
 void ZenohManager::begin() {
@@ -293,12 +279,15 @@ void ZenohManager::requestReceived(z_loaned_sample_t* sample, void* context) {
     std::memcpy(buffer, z_slice_data(z_slice_loan(&slice)), size);
     z_slice_drop(z_slice_move(&slice));
     buffer[size] = '\0';
-    if (!self->validateRequest(buffer, size)) return;
+    const request_validation::Verdict verdict =
+        request_validation::classify(buffer, size, app_config::deviceId);
+    if (verdict == request_validation::Verdict::Drop) return;
     if (self->requestQueue_ == nullptr) {
         return;
     }
     PendingRequest request{};
     request.length = static_cast<uint16_t>(size);
+    request.verdict = verdict;
     std::memcpy(request.json, buffer, size + 1);
     if (xQueueSend(self->requestQueue_, &request, 0) != pdTRUE) {
         self->droppedQueueRequests_.fetch_add(1, std::memory_order_relaxed);
@@ -309,6 +298,10 @@ void ZenohManager::processPendingRequest() {
     if (requestQueue_ == nullptr) return;
     PendingRequest request{};
     if (xQueueReceive(requestQueue_, &request, 0) == pdTRUE) {
+        if (request.verdict != request_validation::Verdict::Dispatch) {
+            publishRejection(request);
+            return;
+        }
         if (commandHandler_ == nullptr) {
             Serial.println("[WARN] zenoh: valid request dropped; no command handler");
             return;
@@ -317,16 +310,16 @@ void ZenohManager::processPendingRequest() {
     }
 }
 
-bool ZenohManager::validateRequest(const char* data, size_t length) const {
+void ZenohManager::publishRejection(const PendingRequest& request) {
     JsonDocument document;
-    if (deserializeJson(document, data, length)) return false;
-    return document["schema_version"].is<int>() && document["schema_version"].as<int>() == 1 &&
-           document["type"].is<const char*>() &&
-           std::strcmp(document["type"].as<const char*>(), "command.request") == 0 &&
-           document["id"].is<const char*>() && validUuidV4(document["id"].as<const char*>()) &&
-           document["session_id"].is<const char*>() &&
-           validUuidV4(document["session_id"].as<const char*>()) &&
-           document["sequence"].is<uint32_t>() && document["sequence"].as<uint32_t>() > 0 &&
-           document["device_id"].is<const char*>() &&
-           std::strcmp(document["device_id"].as<const char*>(), app_config::deviceId) == 0;
+    if (deserializeJson(document, request.json, request.length)) return;
+    const bool unsupportedSchema =
+        request.verdict == request_validation::Verdict::UnsupportedSchema;
+    if (!publishResponse(document["id"].as<const char*>(), document["session_id"].as<const char*>(),
+                         document["sequence"].as<uint32_t>(), nullptr,
+                         unsupportedSchema ? "UNSUPPORTED_SCHEMA" : "INVALID_ARGUMENT",
+                         unsupportedSchema ? "Unsupported schema version"
+                                           : "Invalid request envelope")) {
+        Serial.println("[WARN] zenoh: failed to publish rejection response");
+    }
 }
