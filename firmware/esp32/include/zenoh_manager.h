@@ -7,6 +7,7 @@
 #include <zenoh-pico.h>
 
 #include "config.h"
+#include "request_validation.h"
 
 enum class ZenohConnectionState : uint8_t {
     Disconnected,
@@ -49,12 +50,13 @@ class ZenohManager {
     void* commandHandlerContext_ = nullptr;
     void publishStatus(bool available);
     static void requestReceived(z_loaned_sample_t* sample, void* context);
-    bool validateRequest(const char* data, size_t length) const;
 
     struct PendingRequest {
         uint16_t length;
+        request_validation::Verdict verdict;
         char json[requestPayloadLimit + 1];
     };
+    void publishRejection(const PendingRequest& request);
     StaticQueue_t requestQueueControl_{};
     alignas(4) uint8_t requestQueueStorage_[requestQueueDepth * sizeof(PendingRequest)]{};
     QueueHandle_t requestQueue_ = nullptr;

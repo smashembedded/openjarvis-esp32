@@ -12,7 +12,21 @@ The pinned Zenoh-Pico 1.10.2 PlatformIO `extra_script.py` passes `FRAG_MAX_SIZE=
 
 The contract keys are `openjarvis/devices/<device_id>/liveliness`, `openjarvis/devices/<device_id>/status`, `openjarvis/devices/<device_id>/commands/request`, `openjarvis/devices/<device_id>/commands/response`, and `openjarvis/devices/<device_id>/telemetry/temperature`. The default device ID is `esp32-01` in `firmware/esp32/include/config.h`; change it to a unique value containing only letters, digits, `_`, or `-`. The boot ID is a random UUIDv4 generated once per boot. Device timestamps extend `millis()` across rollover.
 
-Incoming command data is bounded to 512 bytes and validated for JSON syntax and the basic Issue #2 envelope (`schema_version`, type, device ID, UUIDv4 request/session IDs, positive sequence, and object payload). Up to four valid requests wait in a fixed-size queue. If it fills, the new request is dropped without blocking the Zenoh callback; the main loop emits a warning with the number dropped. The queue uses statically allocated storage and FreeRTOS queue operations to synchronize the Zenoh callback producer with the main-loop consumer. The future handler runs from the firmware main loop; its JSON buffer is valid only for the duration of that call. This issue does not implement application command execution or generate successful command results. Status and response output buffers remain bounded to 512 bytes. The contract's temperature key is `openjarvis/devices/<device_id>/telemetry/temperature`; temperature telemetry is not implemented in this issue.
+Incoming command data is bounded to 512 bytes and validated for JSON syntax and the basic Issue #2 envelope (`schema_version`, type, device ID, UUIDv4 request/session IDs, positive sequence, and object payload). Requests that cannot be correlated, or that carry another device ID, are dropped without a response; correlation requires a UUIDv4 request ID and session ID, a positive sequence, and this device's ID. Correlatable requests with an invalid envelope receive `INVALID_ARGUMENT`, and those with an unsupported integer schema version receive `UNSUPPORTED_SCHEMA`. The callback only queues the verdict; the main loop publishes the response, and these requests never reach the command handler. Up to four valid or rejected requests wait in a fixed-size queue. If it fills, the new request is dropped without blocking the Zenoh callback; the main loop emits a warning with the number dropped. The queue uses statically allocated storage and FreeRTOS queue operations to synchronize the Zenoh callback producer with the main-loop consumer. The future handler runs from the firmware main loop; its JSON buffer is valid only for the duration of that call. This issue does not implement application command execution or generate successful command results. Status and response output buffers remain bounded to 512 bytes. The contract's temperature key is `openjarvis/devices/<device_id>/telemetry/temperature`; temperature telemetry is not implemented in this issue.
+
+## Request handling test
+
+`firmware/esp32/test/test_request_handling.cpp` compiles the firmware sources on a PC against the fakes in `firmware/esp32/test/host_stubs/`. It covers request validation, queueing, and responses. After `pio run` has downloaded ArduinoJson, run from the repository root:
+
+```bash
+g++ -std=c++11 -Wall -Wextra -Werror -Ifirmware/esp32/test/host_stubs -Ifirmware/esp32/include \
+  -isystem firmware/esp32/.pio/libdeps/esp32dev/ArduinoJson/src \
+  firmware/esp32/test/test_request_handling.cpp firmware/esp32/src/main.cpp \
+  firmware/esp32/src/zenoh_manager.cpp firmware/esp32/src/rgb_led.cpp -o /tmp/test_request_handling
+/tmp/test_request_handling
+```
+
+The fakes do not verify real Zenoh, FreeRTOS, or hardware behavior.
 
 ## Build and troubleshooting
 
