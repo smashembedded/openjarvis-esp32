@@ -47,7 +47,7 @@ class ZenohManager {
     bool configurationValid_ = false;
     CommandHandler commandHandler_ = nullptr;
     void* commandHandlerContext_ = nullptr;
-    void publishStatus(bool available);
+    void publishStatus();
     static void requestReceived(z_loaned_sample_t* sample, void* context);
     bool validateRequest(const char* data, size_t length) const;
 

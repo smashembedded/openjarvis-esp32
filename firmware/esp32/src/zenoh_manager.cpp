@@ -7,6 +7,8 @@
 #include <cctype>
 #include <cstring>
 
+#include "device_status.h"
+
 #ifndef Z_FEATURE_UNSTABLE_API
 #error "Zenoh-Pico sample reliability validation requires Z_FEATURE_UNSTABLE_API"
 #endif
@@ -111,7 +113,7 @@ void ZenohManager::update(bool wifiConnected) {
     if (openSession(now)) {
         state_ = ZenohConnectionState::Connected;
         Serial.println("[INFO] zenoh: session connected; command subscriber ready");
-        publishStatus(true);
+        publishStatus();
     } else {
         closeSession();
         state_ = ZenohConnectionState::Disconnected;
@@ -221,7 +223,7 @@ void ZenohManager::closeSession() {
     if (requestQueue_ != nullptr) xQueueReset(requestQueue_);
 }
 
-void ZenohManager::publishStatus(bool available) {
+void ZenohManager::publishStatus() {
     JsonDocument document;
     document["schema_version"] = 1;
     char id[64];
@@ -232,10 +234,8 @@ void ZenohManager::publishStatus(bool available) {
     document["device_id"] = app_config::deviceId;
     document["boot_id"] = bootId_;
     document["timestamp_ms"] = timestampMs();
-    JsonObject payload = document["payload"].to<JsonObject>();
-    payload["firmware_version"] = app_config::firmwareVersion;
-    payload["wifi_connected"] = true;
-    payload["available"] = available;
+    device_status::writePayload(document["payload"].to<JsonObject>(), app_config::firmwareVersion,
+                                true);
     char buffer[512];
     const size_t size = serializeJson(document, buffer, sizeof(buffer));
     if (size == 0 || size >= sizeof(buffer)) return;
