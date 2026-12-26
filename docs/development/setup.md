@@ -27,10 +27,11 @@ There are no root `tests/` or `scripts/` directories yet because this setup has 
 | Area | Tools and dependencies |
 | --- | --- |
 | Firmware | PlatformIO Core 6.2.0; Espressif 32 platform 9.0.0; Arduino framework supplied by that platform. |
-| Python Host runtime | Python 3.10–3.13; no runtime third-party dependencies yet. |
+| Python Host runtime | Python 3.10–3.13; `eclipse-zenoh` is the only runtime dependency. |
 | Python development | `setuptools` as the PEP 517 build backend; `pytest` and Ruff (`ruff`) for tests, linting, and formatting. These are development/build tools, not runtime dependencies. |
 | Diagram editing | Graphviz, only when regenerating architecture SVGs (installation is documented in the root README). |
 | Zenoh firmware | Eclipse Zenoh-Pico 1.10.2 and ArduinoJson 7.4.2, pinned in PlatformIO. See [ESP32 Zenoh Setup](zenoh-setup.md). |
+| Zenoh Python Host | `eclipse-zenoh` 1.10.2, pinned in `host/python/pyproject.toml`. See [Python Zenoh Bridge](python-zenoh.md). |
 | Future integration | OpenJarvis is intentionally not installed or integrated in this issue. |
 
 `host/python/pyproject.toml` is sufficient for package metadata, Python constraints, build backend, optional development dependencies, pytest settings, and Ruff settings. No separate requirements file is needed.
@@ -122,6 +123,7 @@ Deactivate the virtual environment with `deactivate` when finished.
 | Upload firmware | `cd firmware/esp32 && pio run -t upload` |
 | Monitor serial output | `cd firmware/esp32 && pio device monitor -b 115200` |
 | Run Python tests | `cd host/python && python -m pytest` |
+| Run Python integration tests | `cd host/python && python -m pytest -m integration` |
 | Lint Python | `cd host/python && ruff check .` |
 | Check formatting | `cd host/python && ruff format --check .` |
 
